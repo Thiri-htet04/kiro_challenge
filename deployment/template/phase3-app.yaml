@@ -1,0 +1,182 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Phase 3 - Application Layer for Student Management Portal.
+  Creates EC2 instance, deploys app from S3, connects to RDS.
+  Uses pre-existing LabInstanceProfile (AWS Academy Lab environment).
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: student-portal
+    Description: Environment name prefix for resource naming
+
+  InstanceType:
+    Type: String
+    Default: t3.small
+    Description: EC2 instance type
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t3.medium
+
+  AmiId:
+    Type: String
+    Default: ami-06e78a71af43ef21a
+    Description: Ubuntu 22.04 AMI ID
+
+  KeyPairName:
+    Type: String
+    Description: EC2 Key Pair name for SSH access
+    Default: ''
+
+  InstanceProfileName:
+    Type: String
+    Default: LabInstanceProfile
+    Description: Existing IAM Instance Profile name (pre-provisioned in Academy Labs)
+
+  S3BucketName:
+    Type: String
+    Default: coffee-partners-app-code-388376302360
+    Description: S3 bucket containing the application code
+
+  S3ObjectKey:
+    Type: String
+    Default: code.zip
+    Description: S3 object key for the application zip file
+
+  AppDirectory:
+    Type: String
+    Default: /opt/myapp
+    Description: Directory where the application will be installed
+
+  AppPort:
+    Type: Number
+    Default: 3000
+    Description: Port the application listens on
+
+Conditions:
+  HasKeyPair: !Not [!Equals [!Ref KeyPairName, '']]
+
+Resources:
+  # ========== EC2 Instance ==========
+  AppInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref AmiId
+      KeyName: !If [HasKeyPair, !Ref KeyPairName, !Ref 'AWS::NoValue']
+      IamInstanceProfile: !Ref InstanceProfileName
+      SubnetId:
+        Fn::ImportValue: !Sub ${EnvironmentName}-PublicSubnet1Id
+      SecurityGroupIds:
+        - Fn::ImportValue: !Sub ${EnvironmentName}-AppSecurityGroupId
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-app-server
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash -xe
+          exec > /var/log/userdata.log 2>&1
+
+          # Update system
+          apt-get update -y
+          apt-get install -y unzip awscli mysql-client python3-pip
+
+          # Install cfn-bootstrap for CloudFormation signal support
+          # (Removed - not needed without CreationPolicy)
+
+          # Install Node.js 18.x from NodeSource
+          curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
+          apt-get install -y nodejs
+
+          # Verify Node.js version
+          node --version
+          npm --version
+
+          # Create dedicated application user
+          useradd -r -s /bin/false -d ${AppDirectory} nodeapp || true
+
+          # Create application directory
+          mkdir -p ${AppDirectory}
+
+          # Download application code from S3
+          aws s3 cp s3://${S3BucketName}/${S3ObjectKey} /tmp/code.zip
+          if [ $? -ne 0 ]; then
+            echo "ERROR: Failed to download code from S3"
+            exit 1
+          fi
+
+          unzip -o /tmp/code.zip -d ${AppDirectory}
+
+          # Handle nested directory structure from zip
+          if [ -d "${AppDirectory}/resources/codebase_partner" ]; then
+            cp -r ${AppDirectory}/resources/codebase_partner/* ${AppDirectory}/
+            rm -rf ${AppDirectory}/resources
+          fi
+
+          # Set ownership to app user
+          chown -R nodeapp:nodeapp ${AppDirectory}
+
+          # Install Node.js dependencies
+          cd ${AppDirectory}
+          sudo -u nodeapp npm install
+
+          # Create database table if it doesn't exist
+          DB_PASS=$(aws secretsmanager get-secret-value --secret-id Mydbsecret --query SecretString --output text --region ${AWS::Region} | python3 -c "import sys,json;print(json.loads(sys.stdin.read())['password'])")
+          DB_HOST=$(aws secretsmanager get-secret-value --secret-id Mydbsecret --query SecretString --output text --region ${AWS::Region} | python3 -c "import sys,json;print(json.loads(sys.stdin.read())['host'])")
+          DB_USER=$(aws secretsmanager get-secret-value --secret-id Mydbsecret --query SecretString --output text --region ${AWS::Region} | python3 -c "import sys,json;print(json.loads(sys.stdin.read())['username'])")
+          mysql -h "$DB_HOST" -u "$DB_USER" -p"$DB_PASS" -e "CREATE DATABASE IF NOT EXISTS STUDENTS; USE STUDENTS; CREATE TABLE IF NOT EXISTS students(id INT NOT NULL AUTO_INCREMENT, name VARCHAR(255) NOT NULL, address VARCHAR(255) NOT NULL, city VARCHAR(255) NOT NULL, state VARCHAR(255) NOT NULL, email VARCHAR(255) NOT NULL DEFAULT '', phone VARCHAR(100) NOT NULL, PRIMARY KEY (id));" || echo "WARNING: Could not create table (may already exist)"
+
+          # Create systemd service
+          cat > /etc/systemd/system/studentapp.service << EOF
+          [Unit]
+          Description=Student Management Portal
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=nodeapp
+          WorkingDirectory=${AppDirectory}
+          Environment=APP_PORT=${AppPort}
+          ExecStart=/usr/bin/node index.js
+          Restart=on-failure
+          RestartSec=10
+          StandardOutput=journal
+          StandardError=journal
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          # Start the application
+          systemctl daemon-reload
+          systemctl enable studentapp
+          systemctl start studentapp
+
+          # Wait briefly and verify the app started
+          sleep 5
+          if systemctl is-active --quiet studentapp; then
+            echo "Application started successfully"
+          else
+            echo "WARNING: Application may not have started yet"
+            journalctl -u studentapp --no-pager -n 50
+          fi
+
+Outputs:
+  AppInstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref AppInstance
+    Export:
+      Name: !Sub ${EnvironmentName}-AppInstanceId
+
+  AppInstancePrivateIP:
+    Description: Private IP of the app instance
+    Value: !GetAtt AppInstance.PrivateIp
+    Export:
+      Name: !Sub ${EnvironmentName}-AppInstancePrivateIP
+
+  AppInstancePublicIP:
+    Description: Public IP of the app instance (for direct testing)
+    Value: !GetAtt AppInstance.PublicIp
+    Export:
+      Name: !Sub ${EnvironmentName}-AppInstancePublicIP

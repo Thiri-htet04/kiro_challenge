@@ -1,0 +1,87 @@
+{{>header}}
+<div class="container">
+    {{>nav}}
+    <h1>All students</h1>
+
+    <form method="GET" action="/students/" class="mb-4">
+        <div class="form-row">
+            <div class="form-group col-md-4">
+                <label for="search">Name</label>
+                <input type="text" class="form-control" id="search" name="search" maxlength="100" value="{{{search}}}" placeholder="Search by name">
+            </div>
+            <div class="form-group col-md-4">
+                <label for="city">City</label>
+                <input type="text" class="form-control" id="city" name="city" maxlength="100" value="{{{city}}}" placeholder="Filter by city">
+            </div>
+            <div class="form-group col-md-3">
+                <label for="state">State</label>
+                <input type="text" class="form-control" id="state" name="state" maxlength="50" value="{{{state}}}" placeholder="Filter by state">
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+        <a href="/students/" class="btn btn-link">Reset</a>
+    </form>
+
+    {{#noResults}}
+    <div class="alert alert-info" role="alert">
+        No students match the current search criteria.
+    </div>
+    {{/noResults}}
+
+    <table class="table table-hover">
+        <thead>
+        <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Address</th>
+            <th scope="col">City</th>
+            <th scope="col">State</th>
+            <th scope="col">Email</th>
+            <th scope="col">Phone</th>
+            <th scope="col"></th>
+        </tr>
+        </thead>
+        <tbody>
+        {{#students}}
+        <tr>
+            <th scope="row">{{name}}</th>
+            <td>{{address}}</td>
+            <td>{{city}}</td>
+            <td>{{state}}</td>
+            <td>{{email}}</td>
+            <td>{{phone}}</td>
+            <td>
+                <div class="d-flex" style="gap:4px;">
+                    <span class="badge badge-info"><a class="text-light" href="/supplier-update/{{id}}">edit</a></span>
+                    <span class="badge badge-danger" style="cursor:pointer;" data-toggle="modal" data-target="#deleteModal-{{id}}">delete</span>
+                </div>
+                <!-- Delete confirmation modal for this row -->
+                <div class="modal fade" id="deleteModal-{{id}}" tabindex="-1" role="dialog" aria-labelledby="deleteModalLabel-{{id}}" aria-hidden="true">
+                    <div class="modal-dialog" role="document">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title" id="deleteModalLabel-{{id}}">Confirm Delete</h5>
+                                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                                    <span aria-hidden="true">&times;</span>
+                                </button>
+                            </div>
+                            <div class="modal-body">
+                                Are you sure you want to delete student <strong>{{name}}</strong>? This cannot be undone.
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                                <form method="POST" action="/supplier-remove/{{id}}" style="display:inline;">
+                                    <button type="submit" class="btn btn-danger">Delete</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </td>
+        </tr>
+        {{/students}}
+        </tbody>
+    </table>
+    <h4><a class="badge badge-success" href="/supplier-add">Add a new student</a></h4>
+
+</div>
+{{>footer}}

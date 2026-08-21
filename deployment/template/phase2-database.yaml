@@ -1,0 +1,127 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Phase 2 - Database Layer for Student Management Portal.
+  Creates RDS MySQL instance, DB subnet group, and Secrets Manager secret.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: student-portal
+    Description: Environment name prefix for resource naming
+
+  DBInstanceClass:
+    Type: String
+    Default: db.t3.micro
+    Description: RDS instance class
+    AllowedValues:
+      - db.t3.micro
+      - db.t3.small
+      - db.t3.medium
+
+  DBName:
+    Type: String
+    Default: STUDENTS
+    Description: Database name
+
+  DBMasterUsername:
+    Type: String
+    Description: Master username for the database
+    NoEcho: true
+    MinLength: 1
+    ConstraintDescription: Must provide a database master username
+
+  DBMasterPassword:
+    Type: String
+    Description: Master password for the database (min 8 characters)
+    NoEcho: true
+    MinLength: 8
+    ConstraintDescription: Must be at least 8 characters
+
+  DBAllocatedStorage:
+    Type: Number
+    Default: 20
+    Description: Storage size in GB
+
+Resources:
+  # ========== DB Subnet Group ==========
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnet group for RDS MySQL
+      SubnetIds:
+        - Fn::ImportValue: !Sub ${EnvironmentName}-PrivateSubnet1Id
+        - Fn::ImportValue: !Sub ${EnvironmentName}-PrivateSubnet2Id
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-db-subnet-group
+
+  # ========== RDS MySQL Instance ==========
+  DBInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: !Sub ${EnvironmentName}-mysql
+      DBInstanceClass: !Ref DBInstanceClass
+      Engine: mysql
+      EngineVersion: '8.0.46'
+      DBName: !Ref DBName
+      MasterUsername: !Ref DBMasterUsername
+      MasterUserPassword: !Ref DBMasterPassword
+      AllocatedStorage: !Ref DBAllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      AutoMinorVersionUpgrade: true
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      VPCSecurityGroups:
+        - Fn::ImportValue: !Sub ${EnvironmentName}-DBSecurityGroupId
+      MultiAZ: false
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 7
+      DeletionProtection: false
+      CopyTagsToSnapshot: true
+      EnableCloudwatchLogsExports:
+        - error
+        - slowquery
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-mysql
+
+  # ========== Secrets Manager Secret ==========
+  DBSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: Mydbsecret
+      Description: Database credentials for Student Management Portal
+      SecretString: !Sub
+        - |
+          {
+            "host": "${DBEndpoint}",
+            "user": "${Username}",
+            "password": "${Password}",
+            "db": "${Database}"
+          }
+        - DBEndpoint: !GetAtt DBInstance.Endpoint.Address
+          Username: !Ref DBMasterUsername
+          Password: !Ref DBMasterPassword
+          Database: !Ref DBName
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-db-secret
+
+Outputs:
+  DBEndpoint:
+    Description: RDS MySQL endpoint address
+    Value: !GetAtt DBInstance.Endpoint.Address
+    Export:
+      Name: !Sub ${EnvironmentName}-DBEndpoint
+
+  DBPort:
+    Description: RDS MySQL port
+    Value: !GetAtt DBInstance.Endpoint.Port
+    Export:
+      Name: !Sub ${EnvironmentName}-DBPort
+
+  DBSecretArn:
+    Description: Secrets Manager secret ARN
+    Value: !Ref DBSecret
+    Export:
+      Name: !Sub ${EnvironmentName}-DBSecretArn

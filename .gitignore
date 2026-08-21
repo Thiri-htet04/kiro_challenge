@@ -1,0 +1,18 @@
+# AWS credentials — never commit these
+aws-credentials/
+
+# Dependencies
+node_modules/
+
+# macOS
+.DS_Store
+
+# Kiro IDE
+.kiro/
+
+# VS Code
+.vscode/
+
+# Temp files
+*.zip
+*.log

@@ -1,0 +1,93 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Phase 4 - Load Balancer Layer for Student Management Portal.
+  Creates ALB, target group, listener, and registers the app instance.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: student-portal
+    Description: Environment name prefix for resource naming
+
+  AppPort:
+    Type: Number
+    Default: 3000
+    Description: Port the application listens on
+
+  HealthCheckPath:
+    Type: String
+    Default: /
+    Description: Health check path for the target group
+
+Resources:
+  # ========== Application Load Balancer ==========
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub ${EnvironmentName}-alb
+      Scheme: internet-facing
+      Type: application
+      Subnets:
+        - Fn::ImportValue: !Sub ${EnvironmentName}-PublicSubnet1Id
+        - Fn::ImportValue: !Sub ${EnvironmentName}-PublicSubnet2Id
+      SecurityGroups:
+        - Fn::ImportValue: !Sub ${EnvironmentName}-ALBSecurityGroupId
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-alb
+
+  # ========== Target Group ==========
+  AppTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub ${EnvironmentName}-app-tg
+      Port: !Ref AppPort
+      Protocol: HTTP
+      VpcId:
+        Fn::ImportValue: !Sub ${EnvironmentName}-VPCId
+      TargetType: instance
+      HealthCheckEnabled: true
+      HealthCheckPath: !Ref HealthCheckPath
+      HealthCheckPort: !Sub ${AppPort}
+      HealthCheckProtocol: HTTP
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 10
+      HealthyThresholdCount: 3
+      UnhealthyThresholdCount: 3
+      Targets:
+        - Id:
+            Fn::ImportValue: !Sub ${EnvironmentName}-AppInstanceId
+          Port: !Ref AppPort
+      Tags:
+        - Key: Name
+          Value: !Sub ${EnvironmentName}-app-tg
+
+  # ========== HTTP Listener ==========
+  HTTPListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref AppTargetGroup
+
+Outputs:
+  ALBDnsName:
+    Description: ALB DNS Name (access your app here)
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
+    Export:
+      Name: !Sub ${EnvironmentName}-ALBDnsName
+
+  ALBUrl:
+    Description: Full URL to access the application
+    Value: !Sub http://${ApplicationLoadBalancer.DNSName}
+    Export:
+      Name: !Sub ${EnvironmentName}-ALBUrl
+
+  TargetGroupArn:
+    Description: Target Group ARN
+    Value: !Ref AppTargetGroup
+    Export:
+      Name: !Sub ${EnvironmentName}-TargetGroupArn
