@@ -42,9 +42,13 @@ Supplier.create = (newSupplier, result) => {
     });
 };
 
-Supplier.getAll = result => {
+Supplier.getAll = (sort, dir, result) => {
     const dbConn = Supplier.dbConnect();
-    dbConn.query("SELECT * FROM students", (err, res) => {
+    // Allowlist prevents SQL injection via sort/dir params
+    const SORTABLE_COLS = ['name', 'city', 'state', 'email', 'phone'];
+    const safeSort = SORTABLE_COLS.includes(sort) ? sort : 'name';
+    const safeDir  = dir === 'desc' ? 'DESC' : 'ASC';
+    dbConn.query(`SELECT * FROM students ORDER BY ${safeSort} ${safeDir}`, (err, res) => {
         if (err) {
             console.log("error: ", err);
             result(err, null);
@@ -123,8 +127,11 @@ Supplier.removeAll = result => {
     });
 };
 
-Supplier.search = (filters, callback) => {
+Supplier.search = (filters, sort, dir, callback) => {
     const dbConn = Supplier.dbConnect();
+    const SORTABLE_COLS = ['name', 'city', 'state', 'email', 'phone'];
+    const safeSort = SORTABLE_COLS.includes(sort) ? sort : 'name';
+    const safeDir  = dir === 'desc' ? 'DESC' : 'ASC';
     let query = "SELECT * FROM students";
     const conditions = [];
     const values = [];
@@ -145,6 +152,7 @@ Supplier.search = (filters, callback) => {
     if (conditions.length > 0) {
         query += " WHERE " + conditions.join(" AND ");
     }
+    query += ` ORDER BY ${safeSort} ${safeDir}`;
 
     dbConn.query(query, values, (err, res) => {
         if (err) {

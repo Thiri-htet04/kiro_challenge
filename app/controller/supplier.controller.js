@@ -63,29 +63,65 @@ exports.findAll = (req, res) => {
     city = city.substring(0, 100);
     state = state.substring(0, 50);
 
+    // Sort parameters — allowlist enforced in the model
+    const SORTABLE_COLS = ['name', 'city', 'state', 'email', 'phone'];
+    const sort = SORTABLE_COLS.includes(req.query.sort) ? req.query.sort : 'name';
+    const dir  = req.query.dir === 'desc' ? 'desc' : 'asc';
+    // Next direction is the opposite of current (for toggle links in view)
+    const nextDir = dir === 'asc' ? 'desc' : 'asc';
+
+    // Build per-column sort metadata for the view (named keys, Mustache-friendly)
+    const buildSortCol = (col, s, c, st) => {
+        const isActive = sort === col;
+        const colDir   = isActive ? nextDir : 'asc';
+        const arrow    = isActive ? (dir === 'asc' ? ' ▲' : ' ▼') : '';
+        const params   = new URLSearchParams({sort: col, dir: colDir});
+        if (s)  params.set('search', s);
+        if (c)  params.set('city', c);
+        if (st) params.set('state', st);
+        return { arrow, sortUrl: '/students/?' + params.toString() };
+    };
+    const buildCols = (s, c, st) => ({
+        colName:  buildSortCol('name',  s, c, st),
+        colCity:  buildSortCol('city',  s, c, st),
+        colState: buildSortCol('state', s, c, st),
+        colEmail: buildSortCol('email', s, c, st),
+        colPhone: buildSortCol('phone', s, c, st),
+    });
+
     // Determine if any filter is active (non-empty after trimming)
     const hasFilters = search.length > 0 || city.length > 0 || state.length > 0;
 
     if (hasFilters) {
         const filters = {search, city, state};
-        Supplier.search(filters, (err, data) => {
+        Supplier.search(filters, sort, dir, (err, data) => {
             if (err)
                 res.render("500", {message: "There was a problem retrieving the list of students"});
             else {
                 const noResults = data.length === 0;
                 const studentCount = data.length;
                 const studentLabel = studentCount === 1 ? "student" : "students";
-                res.render("supplier-list-all", {students: data, studentCount, studentLabel, search, city, state, noResults});
+                const cols = buildCols(search, city, state);
+                res.render("supplier-list-all", {
+                    students: data, studentCount, studentLabel,
+                    search, city, state, noResults,
+                    sort, dir, nextDir, ...cols
+                });
             }
         });
     } else {
-        Supplier.getAll((err, data) => {
+        Supplier.getAll(sort, dir, (err, data) => {
             if (err)
                 res.render("500", {message: "There was a problem retrieving the list of students"});
             else {
                 const studentCount = data.length;
                 const studentLabel = studentCount === 1 ? "student" : "students";
-                res.render("supplier-list-all", {students: data, studentCount, studentLabel, search, city, state, noResults: false});
+                const cols = buildCols(search, city, state);
+                res.render("supplier-list-all", {
+                    students: data, studentCount, studentLabel,
+                    search, city, state, noResults: false,
+                    sort, dir, nextDir, ...cols
+                });
             }
         });
     }
