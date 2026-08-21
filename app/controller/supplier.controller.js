@@ -73,14 +73,20 @@ exports.findAll = (req, res) => {
                 res.render("500", {message: "There was a problem retrieving the list of students"});
             else {
                 const noResults = data.length === 0;
-                res.render("supplier-list-all", {students: data, search, city, state, noResults});
+                const studentCount = data.length;
+                const studentLabel = studentCount === 1 ? "student" : "students";
+                res.render("supplier-list-all", {students: data, studentCount, studentLabel, search, city, state, noResults});
             }
         });
     } else {
         Supplier.getAll((err, data) => {
             if (err)
                 res.render("500", {message: "There was a problem retrieving the list of students"});
-            else res.render("supplier-list-all", {students: data, search, city, state, noResults: false});
+            else {
+                const studentCount = data.length;
+                const studentLabel = studentCount === 1 ? "student" : "students";
+                res.render("supplier-list-all", {students: data, studentCount, studentLabel, search, city, state, noResults: false});
+            }
         });
     }
 };
